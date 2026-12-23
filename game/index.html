@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solmere Vale — an open-world adventure</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; overflow:hidden; background:#0b1626; font-family:"Segoe UI", system-ui, -apple-system, sans-serif; color:#fff; }
+  #game { position:fixed; inset:0; width:100%; height:100%; display:block; }
+  #markers { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; }
+  .glass { background:rgba(10,22,38,.55); border:1px solid rgba(255,255,255,.22); border-radius:14px; backdrop-filter:blur(6px); box-shadow:0 8px 28px rgba(0,0,0,.35); }
+  #quest { position:fixed; left:18px; top:18px; padding:12px 16px; max-width:340px; }
+  #quest .tag { font-size:11px; letter-spacing:.22em; color:#ffd97a; font-weight:700; }
+  #quest h2 { margin:3px 0 4px; font-size:19px; }
+  #quest p { margin:0; font-size:13.5px; line-height:1.45; color:#e8f1ff; }
+  #quest .dist { margin-top:6px; font-size:12px; color:#9fd8ff; font-weight:600; }
+  #compass { position:fixed; top:16px; left:50%; transform:translateX(-50%); width:340px; height:30px; overflow:hidden; border-radius:999px; }
+  #compassInner { position:absolute; inset:0; }
+  #compass .tick { position:absolute; top:5px; transform:translateX(-50%); font-size:12px; font-weight:700; color:#dfefff; text-shadow:0 1px 3px #000; }
+  #compass .pin { position:absolute; top:16px; width:9px; height:9px; border-radius:50%; background:#ffd23e; border:2px solid #fff; transform:translateX(-50%); box-shadow:0 0 8px #ffd23e; }
+  #compass::after { content:""; position:absolute; left:50%; top:0; width:2px; height:100%; background:#fff; opacity:.85; }
+  #mapWrap { position:fixed; right:18px; top:18px; width:168px; height:168px; border-radius:50%; overflow:hidden; border:2px solid rgba(255,255,255,.5); box-shadow:0 10px 30px rgba(0,0,0,.45); background:#123; }
+  #minimap { width:100%; height:100%; display:block; }
+  #clock { position:fixed; right:30px; top:194px; padding:5px 12px; font-size:12.5px; font-weight:600; border-radius:999px; }
+  #bars { position:fixed; left:18px; bottom:18px; width:250px; padding:12px 14px; }
+  .barRow { display:flex; align-items:center; gap:8px; margin:5px 0; font-size:11px; font-weight:700; letter-spacing:.08em; }
+  .bar { flex:1; height:10px; border-radius:99px; background:rgba(255,255,255,.18); overflow:hidden; }
+  .fill { height:100%; border-radius:99px; transition:width .15s; }
+  #hpFill { background:linear-gradient(90deg,#ff5d5d,#ffb35d); }
+  #stFill { background:linear-gradient(90deg,#37d67a,#b7f26d); }
+  #coins { font-size:13px; font-weight:700; color:#ffd97a; margin-top:6px; }
+  #prompt { position:fixed; left:50%; bottom:19%; transform:translateX(-50%); padding:9px 18px; font-size:15px; font-weight:600; display:none; }
+  #prompt b { background:#ffd23e; color:#243; border-radius:6px; padding:1px 8px; margin-right:6px; }
+  #dialog { position:fixed; left:50%; bottom:34px; transform:translateX(-50%); width:min(640px,92vw); padding:16px 20px; display:none; }
+  #dialog .who { color:#ffd97a; font-weight:800; letter-spacing:.06em; font-size:13px; }
+  #dialog p { margin:5px 0 0; font-size:16.5px; line-height:1.5; }
+  #toast { position:fixed; left:50%; top:15%; transform:translateX(-50%); padding:12px 26px; font-size:19px; font-weight:800; letter-spacing:.03em; display:none; text-align:center; }
+  #toast small { display:block; font-size:13px; font-weight:600; color:#cfe6ff; margin-top:3px; }
+  #help { position:fixed; right:18px; bottom:18px; padding:10px 14px; font-size:12px; line-height:1.65; color:#dbeaff; }
+  #help b { color:#fff; background:rgba(255,255,255,.16); border-radius:4px; padding:0 5px; }
+  #bigmap { position:fixed; inset:0; background:rgba(5,12,24,.72); display:none; align-items:center; justify-content:center; flex-direction:column; gap:12px; z-index:30; }
+  #bigmap canvas { width:min(72vh,88vw); height:min(72vh,88vw); border-radius:18px; border:2px solid rgba(255,255,255,.4); }
+  #title { position:fixed; inset:0; z-index:40; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center;
+           background:linear-gradient(180deg, rgba(8,20,40,.18), rgba(8,20,40,.55) 78%); }
+  #title .over { letter-spacing:.42em; font-size:13px; font-weight:700; color:#ffe9a8; text-shadow:0 2px 10px #000; }
+  #title h1 { margin:8px 0 4px; font-size:clamp(52px,9vw,104px); line-height:.95; font-family:Georgia,"Times New Roman",serif;
+              text-shadow:0 6px 34px rgba(0,0,0,.65); background:linear-gradient(180deg,#fff8e1,#ffd97a 70%,#e8a33d);
+              -webkit-background-clip:text; background-clip:text; color:transparent; }
+  #title .sub { font-size:17px; color:#eaf4ff; text-shadow:0 2px 10px #000; max-width:640px; line-height:1.55; padding:0 20px; }
+  #playBtn { margin-top:26px; font-size:19px; font-weight:800; letter-spacing:.06em; color:#2a1c05; border:0; cursor:pointer;
+             padding:15px 46px; border-radius:999px; background:linear-gradient(180deg,#ffe9a8,#ffb63e); box-shadow:0 12px 34px rgba(255,160,40,.45); }
+  #playBtn:hover { filter:brightness(1.07); }
+  #title .keys { margin-top:20px; font-size:13px; color:#d7e9ff; text-shadow:0 1px 6px #000; line-height:1.9; }
+  #title .keys b { background:rgba(255,255,255,.18); border-radius:4px; padding:1px 7px; color:#fff; }
+  #vignette { position:fixed; inset:0; pointer-events:none; background:radial-gradient(ellipse at center, transparent 62%, rgba(4,10,22,.42) 100%); }
+  #status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Solmere Vale: explore an open-world valley on foot, horseback and by boat, complete quests for the village"></canvas>
+<canvas id="markers"></canvas>
+<div id="vignette"></div>
+
+<div id="quest" class="glass">
+  <div class="tag">✦ MAIN QUEST</div>
+  <h2 id="questTitle">Welcome to Solmere</h2>
+  <p id="questText">Press Play, then follow the golden marker.</p>
+  <div class="dist" id="questDist"></div>
+</div>
+
+<div id="compass" class="glass"><div id="compassInner"></div></div>
+<div id="mapWrap"><canvas id="minimap" width="336" height="336"></canvas></div>
+<div id="clock" class="glass">☀ Morning · Clear</div>
+
+<div id="bars" class="glass">
+  <div class="barRow">HP<div class="bar"><div class="fill" id="hpFill" style="width:100%"></div></div></div>
+  <div class="barRow">ST<div class="bar"><div class="fill" id="stFill" style="width:100%"></div></div></div>
+  <div id="coins">🪙 0 &nbsp;·&nbsp; ✦ Sun shards 0/8</div>
+</div>
+
+<div id="prompt" class="glass"></div>
+<div id="dialog" class="glass"><div class="who" id="dialogWho"></div><p id="dialogText"></p></div>
+<div id="toast" class="glass"></div>
+
+<div id="help" class="glass">
+  <b>W A S D</b> move · <b>Mouse drag</b> camera · <b>Wheel</b> zoom<br>
+  <b>Shift</b> sprint · <b>Space</b> jump · <b>E</b> talk / ride / sail<br>
+  <b>M</b> map · <b>N</b> time of day · <b>F</b> weather · <b>P</b> pause
+</div>
+
+<div id="bigmap">
+  <canvas id="bigmapCanvas" width="720" height="720"></canvas>
+  <div class="glass" style="padding:8px 18px;font-size:14px;">🗺 Solmere Vale — press <b>M</b> to close · gold dot = quest · white arrow = you</div>
+</div>
+
+<div id="title">
+  <div class="over">AN OPEN-WORLD ADVENTURE</div>
+  <h1>Solmere Vale</h1>
+  <div class="sub">Cross a living valley on foot, horseback and by sail. Help Elder Mara
+    relight the three beacons before the Festival of First Light — through day, dusk,
+    starlight and rain.</div>
+  <button id="playBtn">▶ &nbsp;Begin the journey</button>
+  <div class="keys"><b>WASD</b> move &nbsp; <b>Drag mouse</b> camera &nbsp; <b>E</b> interact &nbsp; <b>Shift</b> sprint &nbsp; <b>M</b> map</div>
+</div>
+
+<p id="status" role="status" aria-live="polite"></p>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

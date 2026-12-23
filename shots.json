@@ -1,0 +1,6 @@
+[
+  { "name": "1-cover-golden-vale.jpg", "query": "?shot=cover" },
+  { "name": "2-elder-quest.jpg", "query": "?shot=quest" },
+  { "name": "3-ride-to-lighthouse.jpg", "query": "?shot=ride" },
+  { "name": "4-night-beacons.jpg", "query": "?shot=night" }
+]

@@ -386,12 +386,14 @@ const sfx = {
   neigh: () => { tone(880, 0.28, 'sawtooth', 0.05, -420); },
   bell: () => { tone(784, 1.1, 'sine', 0.16); tone(1175, 0.8, 'sine', 0.07); },
   bird: () => { const f = 2200 + Math.random() * 900; tone(f, 0.12, 'sine', 0.035, 500); setTimeout(() => tone(f + 300, 0.1, 'sine', 0.03, -400), 140); },
+  baa: () => { tone(520, 0.22, 'sawtooth', 0.028, -90); setTimeout(() => tone(470, 0.18, 'sawtooth', 0.022, -70), 130); },
+  rest: () => [392, 494, 587].forEach((f, i) => setTimeout(() => tone(f, 0.55, 'triangle', 0.1), i * 170)),
 };
 
 // ---------- game state ----------
 const G = {
   started: false, paused: false, time: 0, dayT: 0.32, // 0=midnight .25=sunrise .5=noon .75=sunset
-  weather: 'Clear', weatherT: 70, coins: 0, shards: 0, quest: 0, beacons: 0,
+  weather: 'Clear', weatherT: 70, coins: 0, shards: 0, quest: 0, beacons: 0, petals: 0,
   mode: 'foot', // foot | horse | boat
   camYaw: 2.6, camPitch: 0.34, camDist: 17,
 };
@@ -438,6 +440,215 @@ function burst(x, y, z, color, n = 26, spread = 5, up = 6) {
 const clouds = Array.from({ length: 26 }, () => ({ x: rr(-320, 320), y: rr(62, 92), z: rr(-320, 320), s: rr(14, 30), v: rr(0.7, 1.6) }));
 const birds = Array.from({ length: 9 }, (_, i) => ({ a: i * 0.7, r: rr(40, 90), h: rr(34, 52), cx: rr(-60, 60), cz: rr(-40, 80), sp: rr(0.05, 0.1) }));
 const fireflies = Array.from({ length: 90 }, () => { const x = rr(-150, 170), z = rr(-120, 190); return { x, z, y: heightAt(x, z) + rr(0.6, 2.6), p: rr(0, 9) }; });
+
+// ---------- moonpetals, wildlife, balloon, falls & campsite ----------
+const PETAL_SPOTS = [
+  [6, 62, 'the village lane'], [48, 2, 'Windmill hill'], [58, 108, 'the Standing Stones'],
+  [-52, 88, 'the lake shore'], [-104, -96, 'Castle rock'], [140, 104, 'the lighthouse path'],
+];
+const petals = PETAL_SPOTS.map(([x, z, where]) => ({ x, z, where, y: heightAt(x, z), taken: false, phase: rr(0, 6.28) }));
+const CAMP = { x: -50, z: 82 };
+const FALLS = { x: 84, z: -60 };
+const balloon = { x: -26, z: 6, y: 54, baseY: 52, heading: 0.7 };
+function grazer(homeX, homeZ, spread) {
+  return {
+    x: homeX + rr(-spread, spread), z: homeZ + rr(-spread, spread),
+    homeX, homeZ, spread, heading: rr(0, 6.28), anim: rr(0, 9),
+    tx: homeX, tz: homeZ, wait: rr(0, 4), graze: rr(0, 9), flee: 0,
+  };
+}
+const sheep = [
+  ...Array.from({ length: 5 }, () => grazer(20, 66, 7)),
+  ...Array.from({ length: 4 }, () => grazer(38, 18, 6)),
+];
+const deer = [
+  ...Array.from({ length: 3 }, () => grazer(52, 104, 9)),
+  ...Array.from({ length: 2 }, () => grazer(96, 112, 8)),
+  grazer(-30, -24, 10),
+];
+const butterflies = Array.from({ length: 24 }, (_, i) => {
+  const cx = [-14, 18, 44, 60][i % 4], cz = [48, 62, 14, 104][i % 4];
+  return { cx, cz, a: rr(0, 6.28), r: rr(3, 11), h: rr(1.2, 3.2), sp: rr(0.25, 0.55),
+    col: ['#ff7eb6', '#ffd23e', '#7ee2ff', '#b388ff', '#ff8a5e'][i % 5] };
+});
+// Ember the fox: a companion who trots after you and sits when you stop.
+const fox = { x: 7, z: 70, heading: Math.PI, anim: 0, moving: 0, sit: 0, name: 'Ember' };
+function updateFox(dt) {
+  const dx = player.x - fox.x, dz = player.z - fox.z;
+  const d = Math.hypot(dx, dz);
+  if (d > 52 && G.started) {
+    fox.x = player.x - Math.sin(player.heading) * 4;
+    fox.z = player.z - Math.cos(player.heading) * 4;
+    burst(fox.x, heightAt(fox.x, fox.z) + 1, fox.z, '#ffab6a', 14, 1.8, 3.4);
+    return;
+  }
+  if (!G.started || G.mode === 'boat' || d < 3.1) {
+    fox.moving = 0;
+    fox.sit = Math.min(1, fox.sit + dt * 2.4);
+    if (d > 0.4) fox.heading = Math.atan2(dx, dz);
+    return;
+  }
+  fox.sit = Math.max(0, fox.sit - dt * 5);
+  const want = Math.atan2(dx, dz);
+  let diff = ((want - fox.heading + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+  fox.heading += clamp(diff, -dt * 6.5, dt * 6.5);
+  const speed = d > 17 ? 17.5 : d > 8 ? 11 : 6.4;
+  fox.x += Math.sin(fox.heading) * speed * dt;
+  fox.z += Math.cos(fox.heading) * speed * dt;
+  fox.anim += dt * speed * 1.55;
+  fox.moving = clamp(speed / 11, 0.35, 1.35);
+}
+function drawFox() {
+  if (G.mode === 'boat') return;
+  const y = Math.max(heightAt(fox.x, fox.z), WATER_Y - 0.45);
+  const L = localFrame(fox.x, y, fox.z, fox.heading);
+  const coat = '#e8762e', cream = '#fff1dd', dark = '#4a2c18';
+  const sitDrop = fox.sit * 0.16;
+  let p = L(0, 0.74 - sitDrop, -fox.sit * 0.14);
+  part('box', p[0], p[1], p[2], 0.52, 0.56, 1.18, coat, fox.heading, -fox.sit * 0.88);
+  p = L(0, 0.58 - sitDrop, 0.34);
+  part('box', p[0], p[1], p[2], 0.44, 0.42, 0.62, cream, fox.heading, -fox.sit * 0.4);
+  p = L(0, 1.02 - sitDrop * 0.55, 0.78);
+  part('box', p[0], p[1], p[2], 0.48, 0.46, 0.52, coat, fox.heading);
+  p = L(0, 0.9 - sitDrop * 0.55, 1.18);
+  part('cone', p[0], p[1], p[2], 0.34, 0.58, 0.34, cream, fox.heading, Math.PI / 2);
+  p = L(0, 0.92 - sitDrop * 0.55, 1.47);
+  part('sphere', p[0], p[1], p[2], 0.17, 0.15, 0.17, dark, fox.heading);
+  for (const ex of [-0.19, 0.19]) {
+    p = L(ex, 1.42 - sitDrop * 0.55, 0.68);
+    part('cone', p[0], p[1], p[2], 0.27, 0.52, 0.2, coat, fox.heading, -0.12, ex > 0 ? -0.18 : 0.18);
+    p = L(ex, 1.4 - sitDrop * 0.55, 0.76);
+    part('cone', p[0], p[1], p[2], 0.14, 0.34, 0.1, cream, fox.heading, -0.12, ex > 0 ? -0.18 : 0.18);
+    p = L(ex * 0.72, 1.08 - sitDrop * 0.55, 1.05);
+    part('sphere', p[0], p[1], p[2], 0.09, 0.11, 0.06, dark, fox.heading);
+  }
+  const wag = Math.sin(G.time * (fox.sit > 0.5 ? 7.5 : 3.2)) * (0.22 + fox.sit * 0.3);
+  p = L(wag * 0.5, 0.78 - sitDrop, -0.92);
+  part('box', p[0], p[1], p[2], 0.4, 0.46, 0.95, coat, fox.heading + wag, 0.72 - fox.sit * 0.85);
+  p = L(wag * 0.85, 0.5 - sitDrop * 0.4, -1.38);
+  part('sphere', p[0], p[1], p[2], 0.42, 0.44, 0.52, cream, fox.heading + wag);
+  const legs = [[-0.19, 0.42, 0], [0.19, 0.42, Math.PI], [-0.19, -0.42, Math.PI], [0.19, -0.42, 0]];
+  for (const [lx, lz, ph] of legs) {
+    const front = lz > 0;
+    p = L(lx, front ? 0.34 : 0.34 - sitDrop * 0.5, lz + (front ? 0 : -fox.sit * 0.3));
+    part('box', p[0], p[1], p[2], 0.16, front ? 0.68 : 0.68 - sitDrop * 0.7, 0.19,
+      dark, fox.heading, Math.sin(fox.anim + ph) * 0.72 * fox.moving - (front ? 0 : fox.sit * 0.9));
+  }
+  p = L(0, 0.98 - sitDrop * 0.55, 0.52);
+  part('box', p[0], p[1], p[2], 0.54, 0.16, 0.2, '#2e7d8c', fox.heading);
+  p = L(0, 0.82 - sitDrop * 0.55, 0.66);
+  part('sphere', p[0], p[1], p[2], 0.15, 0.17, 0.09, '#ffd23e', fox.heading, 0, 0, 1, 0.7);
+}
+
+// Signposts: fast-travel between the six landmarks, one hop per press of E.
+const SIGNPOSTS = [
+  { name: 'Solmere Village', x: 4, z: 58 },
+  { name: 'Windmill hill', x: 38, z: -1 },
+  { name: 'Standing Stones', x: 60, z: 106 },
+  { name: 'the lighthouse', x: 144, z: 112 },
+  { name: 'Castle Rock', x: -108, z: -98 },
+  { name: 'the lake dock', x: -60, z: 90 },
+];
+let signCooldown = 0;
+function useSignpost(from) {
+  if (signCooldown > 0) return;
+  signCooldown = 1.2;
+  const idx = SIGNPOSTS.indexOf(from);
+  const dest = SIGNPOSTS[(idx + 1) % SIGNPOSTS.length];
+  burst(player.x, player.y + 1.8, player.z, '#7ee2ff', 34, 3, 6);
+  G.mode = 'foot';
+  player.x = dest.x;
+  player.z = dest.z;
+  player.y = heightAt(dest.x, dest.z);
+  player.vy = 0;
+  player.grounded = true;
+  fox.x = dest.x + 2.2;
+  fox.z = dest.z + 1.4;
+  burst(dest.x, player.y + 1.8, dest.z, '#ffd97a', 38, 3.4, 6.5);
+  sfx.quest();
+  toast('🪧 Signpost trail', `You arrive at ${dest.name} — press E again for the next stop`);
+}
+function drawSignposts(dayF) {
+  for (const sp of SIGNPOSTS) {
+    const gy = heightAt(sp.x, sp.z);
+    const near = G.started && dist2(player.x, player.z, sp.x, sp.z) < 14;
+    part('cyl', sp.x, gy + 1.55, sp.z, 0.24, 3.1, 0.24, '#6e4a2c');
+    part('cone', sp.x, gy + 3.45, sp.z, 0.85, 0.75, 0.85, '#a03d34');
+    part('box', sp.x + 0.85, gy + 2.72, sp.z, 2.15, 0.5, 0.14, '#a87c4c', 0.5);
+    part('cone', sp.x + 2.05, gy + 2.72, sp.z - 0.52, 0.5, 0.72, 0.16, '#a87c4c', 0, 0, -Math.PI / 2);
+    part('box', sp.x - 0.8, gy + 2.08, sp.z, 1.95, 0.46, 0.14, '#8a6238', -0.65);
+    part('cone', sp.x - 1.9, gy + 2.08, sp.z + 0.55, 0.46, 0.66, 0.16, '#8a6238', 0, 0, Math.PI / 2);
+    part('box', sp.x, gy + 1.32, sp.z + 0.3, 0.4, 0.52, 0.4, '#ffca6a', 0, 0, 0, 1, dayF < 0.75 ? 1.3 : 0.3);
+    if (near) {
+      const pulse = 1 + Math.sin(G.time * 4.2) * 0.14;
+      part('cyl', sp.x, gy + 0.16, sp.z, 2.5 * pulse, 0.14, 2.5 * pulse, '#ffd97a', 0, 0, 0, 0.4, 0.9);
+    }
+  }
+}
+function updateGrazer(a, dt, speed, shyRadius) {
+  const pd = dist2(player.x, player.z, a.x, a.z);
+  a.graze += dt;
+  if (G.started && pd < shyRadius) {
+    a.flee = 1.6;
+    a.tx = a.x + (a.x - player.x) * 2.2;
+    a.tz = a.z + (a.z - player.z) * 2.2;
+    a.wait = 0;
+  } else if (a.flee > 0) {
+    a.flee -= dt;
+  }
+  a.wait -= dt;
+  const d = dist2(a.x, a.z, a.tx, a.tz);
+  if (d < 0.8) {
+    if (a.wait < -3) {
+      a.tx = a.homeX + rr(-a.spread, a.spread);
+      a.tz = a.homeZ + rr(-a.spread, a.spread);
+      a.wait = rr(1.5, 5);
+    }
+    return 0;
+  }
+  if (a.wait > 0 && a.flee <= 0) return 0;
+  const want = Math.atan2(a.tx - a.x, a.tz - a.z);
+  let diff = ((want - a.heading + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+  a.heading += clamp(diff, -dt * 3.2, dt * 3.2);
+  const sp = a.flee > 0 ? speed * 2.6 : speed;
+  a.x += Math.sin(a.heading) * sp * dt;
+  a.z += Math.cos(a.heading) * sp * dt;
+  a.anim += dt * sp * 2.6;
+  return clamp(sp / 3, 0.25, 1);
+}
+function updateWildlife(dt) {
+  signCooldown = Math.max(0, signCooldown - dt);
+  updateFox(dt);
+  for (const s of sheep) s.moving = updateGrazer(s, dt, 1.15, 5.5);
+  for (const d of deer) d.moving = updateGrazer(d, dt, 1.7, 11);
+  for (const b of butterflies) b.a += dt * b.sp;
+  balloon.x += Math.sin(balloon.heading) * dt * 2.1;
+  balloon.z += Math.cos(balloon.heading) * dt * 2.1;
+  balloon.heading += Math.sin(G.time * 0.021) * dt * 0.05;
+  if (balloon.x > 230) balloon.x = -230;
+  if (balloon.x < -230) balloon.x = 230;
+  if (balloon.z > 240) balloon.z = -220;
+  if (balloon.z < -230) balloon.z = 230;
+  balloon.y = balloon.baseY + Math.sin(G.time * 0.16) * 4.5;
+  if (!G.started) return;
+  for (const p of petals) {
+    if (p.taken) continue;
+    if (dist2(player.x, player.z, p.x, p.z) > 3.0) continue;
+    p.taken = true;
+    G.petals++;
+    G.coins += 15;
+    sfx.chime();
+    burst(p.x, p.y + 1.6, p.z, '#ff9ed2', 38, 3.2, 6.5);
+    burst(p.x, p.y + 1.6, p.z, '#ffffff', 16, 2.2, 5);
+    if (G.petals >= petals.length) {
+      toast('🌸 Every moonpetal found!', 'The vale blooms for the festival (+15 coins)');
+      fireworks();
+    } else {
+      toast(`🌸 Moonpetal ${G.petals} / ${petals.length}`, `Found by ${p.where} (+15 coins)`);
+    }
+  }
+  if (Math.random() < dt * 0.05 && sheep.some(s => dist2(player.x, player.z, s.x, s.z) < 16)) sfx.baa();
+}
 
 // ---------- character drawing ----------
 function drawPerson(x, y, z, heading, anim, speedF, shirt, skin, hair, opts = {}) {
@@ -570,6 +781,13 @@ function nearestInteract() {
   const px = player.x, pz = player.z;
   if (G.mode === 'horse') return { label: 'Dismount Bramble', act: () => { G.mode = 'foot'; player.x = horse.x + 2; player.z = horse.z; player.y = heightAt(player.x, player.z); } };
   if (G.mode === 'boat') return { label: 'Step ashore', act: () => { G.mode = 'foot'; } };
+  for (const sp of SIGNPOSTS) {
+    if (dist2(px, pz, sp.x, sp.z) < 4.6) {
+      const dest = SIGNPOSTS[(SIGNPOSTS.indexOf(sp) + 1) % SIGNPOSTS.length];
+      return { label: `Signpost trail to ${dest.name}`, act: () => useSignpost(sp) };
+    }
+  }
+  if (dist2(px, pz, CAMP.x, CAMP.z) < 5.2) return { label: 'Rest at the lakeside campfire', act: restAtCamp };
   for (const n of NPCS) if (dist2(px, pz, n.x, n.z) < 4.2) return { label: 'Talk to ' + n.name, act: () => talkTo(n) };
   for (const b of BEACONS) if (!b.lit && dist2(px, pz, b.x, b.z) < 5) return { label: 'Light the ' + b.name, act: () => lightBeacon(b) };
   if (dist2(px, pz, horse.x, horse.z) < 4.5) return { label: 'Ride Bramble the horse', act: () => { G.mode = 'horse'; sfx.neigh(); toast('🐴 Bramble', 'Shift to gallop · E to dismount'); } };
@@ -616,6 +834,220 @@ function fireworks() {
   }, i * 420);
 }
 
+function restAtCamp() {
+  player.hp = 100;
+  player.st = 100;
+  sfx.rest();
+  burst(CAMP.x, heightAt(CAMP.x, CAMP.z) + 2.2, CAMP.z, '#ffb63e', 30, 2.4, 5.5);
+  G.dayT = G.dayT < 0.72 ? 0.735 : 0.3;
+  toast('🏕 Rested by the campfire', 'Health and stamina restored · ' + dayName());
+}
+
+// ---------- drawing the living vale ----------
+function localFrame(x, y, z, heading) {
+  const c = Math.cos(heading), s = Math.sin(heading);
+  return (lx, ly, lz) => [x + lx * c + lz * s, y + ly, z - lx * s + lz * c];
+}
+function drawSheep(a) {
+  const y = heightAt(a.x, a.z);
+  const L = localFrame(a.x, y, a.z, a.heading);
+  const moving = a.moving || 0;
+  const wool = '#f6f1e3', face = '#4a4038';
+  let p = L(0, 0.92, 0);
+  part('sphere', p[0], p[1], p[2], 1.25, 1.05, 1.65, wool, a.heading);
+  for (const [lx, lz, s] of [[-0.34, 0.3, 0.72], [0.36, -0.18, 0.78], [0, -0.62, 0.7], [-0.2, 0.68, 0.62]]) {
+    p = L(lx, 1.28, lz);
+    part('sphere', p[0], p[1], p[2], s, s * 0.82, s, '#fffaf0', a.heading);
+  }
+  const grazeDip = moving > 0.05 ? 0 : Math.max(0, Math.sin(a.graze * 0.55)) * 0.55;
+  p = L(0, 1.08 - grazeDip, 1.02 + grazeDip * 0.35);
+  part('box', p[0], p[1], p[2], 0.42, 0.5, 0.62, face, a.heading, grazeDip * 0.8);
+  for (const ex of [-0.34, 0.34]) {
+    p = L(ex, 1.28 - grazeDip, 0.92 + grazeDip * 0.3);
+    part('box', p[0], p[1], p[2], 0.34, 0.12, 0.2, face, a.heading, 0, ex > 0 ? -0.5 : 0.5);
+  }
+  p = L(0, 1.42, 0.78);
+  part('sphere', p[0], p[1], p[2], 0.55, 0.42, 0.55, wool, a.heading);
+  for (const [lx, lz, ph] of [[-0.34, 0.55, 0], [0.34, 0.55, Math.PI], [-0.34, -0.55, Math.PI], [0.34, -0.55, 0]]) {
+    p = L(lx, 0.34, lz);
+    part('box', p[0], p[1], p[2], 0.17, 0.72, 0.2, face, a.heading, Math.sin(a.anim + ph) * 0.55 * moving);
+  }
+  p = L(0, 1.05, -0.92);
+  part('sphere', p[0], p[1] + Math.sin(G.time * 5 + a.graze) * 0.05, p[2], 0.34, 0.4, 0.34, wool, a.heading);
+}
+function drawDeer(a) {
+  const y = heightAt(a.x, a.z);
+  const L = localFrame(a.x, y, a.z, a.heading);
+  const moving = a.moving || 0;
+  const coat = '#b07a45', cream = '#f0dcbc';
+  let p = L(0, 1.42, 0);
+  part('box', p[0], p[1], p[2], 0.78, 0.88, 1.9, coat, a.heading);
+  p = L(0, 1.18, 0.08);
+  part('box', p[0], p[1], p[2], 0.7, 0.42, 1.7, cream, a.heading);
+  for (const [lx, lz] of [[-0.41, 0.35], [0.41, -0.1], [-0.41, -0.55], [0.41, 0.62]]) {
+    p = L(lx, 1.58, lz);
+    part('sphere', p[0], p[1], p[2], 0.16, 0.16, 0.16, '#fff6e0', a.heading);
+  }
+  const alert = a.flee > 0 ? 0.35 : 0;
+  p = L(0, 2.02 + alert, 1.08);
+  part('box', p[0], p[1], p[2], 0.4, 1.05, 0.48, coat, a.heading, 0.62 - alert);
+  p = L(0, 2.52 + alert, 1.52);
+  part('box', p[0], p[1], p[2], 0.42, 0.48, 0.82, coat, a.heading, 0.18);
+  p = L(0, 2.4 + alert, 1.96);
+  part('box', p[0], p[1], p[2], 0.3, 0.3, 0.3, '#5d3a1e', a.heading);
+  for (const ex of [-0.34, 0.34]) {
+    p = L(ex, 2.72 + alert, 1.34);
+    part('box', p[0], p[1], p[2], 0.42, 0.11, 0.22, cream, a.heading, 0, ex > 0 ? -0.45 : 0.45);
+    p = L(ex * 0.72, 3.12 + alert, 1.22);
+    part('box', p[0], p[1], p[2], 0.09, 0.85, 0.09, '#8a6a42', a.heading, -0.25, ex > 0 ? -0.42 : 0.42);
+    p = L(ex * 1.25, 3.38 + alert, 1.08);
+    part('box', p[0], p[1], p[2], 0.07, 0.5, 0.07, '#8a6a42', a.heading, 0.3, ex > 0 ? -0.8 : 0.8);
+  }
+  for (const [lx, lz, ph] of [[-0.27, 0.72, 0], [0.27, 0.72, Math.PI], [-0.27, -0.72, Math.PI], [0.27, -0.72, 0]]) {
+    p = L(lx, 0.55, lz);
+    part('box', p[0], p[1], p[2], 0.19, 1.15, 0.23, coat, a.heading, Math.sin(a.anim + ph) * 0.6 * moving);
+  }
+  p = L(0, 1.72, -1.06);
+  part('cone', p[0], p[1], p[2], 0.34, 0.62, 0.34, cream, a.heading, Math.PI + 0.4);
+}
+function drawBalloon() {
+  const sway = Math.sin(G.time * 0.5) * 0.035;
+  const x = balloon.x, y = balloon.y, z = balloon.z;
+  part('sphere', x, y, z, 11.5, 13.5, 11.5, '#e2543e', balloon.heading, 0, sway);
+  const stripeCols = ['#fdf6ec', '#3e8ce2', '#fdf6ec', '#f2b63e'];
+  for (let i = 0; i < 8; i++) {
+    const a = balloon.heading + i * Math.PI / 4;
+    part('box', x + Math.sin(a) * 5.35, y + 0.4, z + Math.cos(a) * 5.35,
+      2.15, 11.6, 0.55, stripeCols[i % 4], a, 0, sway);
+  }
+  part('sphere', x, y + 6.15, z, 5.2, 2.4, 5.2, '#a03d34', balloon.heading, 0, sway);
+  part('cone', x, y - 6.9, z, 4.6, 3.4, 4.6, '#c2503c', balloon.heading, Math.PI, sway);
+  for (const [lx, lz] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]]) {
+    part('cyl', x + lx * 0.82, y - 9.4, z + lz * 0.82, 0.09, 4.6, 0.09, '#4a3826',
+      balloon.heading, lz * 0.14, -lx * 0.14);
+  }
+  const flame = 1 + Math.sin(G.time * 11) * 0.22;
+  part('cone', x, y - 10.6, z, 1.15 * flame, 2.1 * flame, 1.15 * flame, '#ffb63e', 0, 0, 0, 0.92, 1.35);
+  part('box', x, y - 12.5, z, 3.5, 2.3, 3.5, '#8a6238', balloon.heading, 0, sway);
+  part('box', x, y - 11.45, z, 3.85, 0.42, 3.85, '#6e4a2c', balloon.heading, 0, sway);
+  for (const lx of [-2.05, 2.05]) {
+    const c = Math.cos(balloon.heading), s = Math.sin(balloon.heading);
+    part('sphere', x + lx * c, y - 12.9, z - lx * s, 0.85, 1.15, 0.85, '#c9b18a', balloon.heading);
+  }
+  const gy = Math.max(heightAt(x, z), WATER_Y);
+  part('sphere', x + 3, gy + 0.16, z + 2, 9.5, 0.22, 9.5, '#1c3a24', 0, 0, 0, 0.22);
+}
+function drawRainbow(dayF) {
+  if (G.weather !== 'Clear' || dayF < 0.42 || dayF > 0.96) return;
+  const bands = ['#ff6b5e', '#ffb63e', '#ffd23e', '#7ed957', '#4aa8e8', '#b388ff'];
+  const cx = LAKE.x + 6, cz = LAKE.z - 26;
+  bands.forEach((col, band) => {
+    const radius = 58 - band * 2.1;
+    for (let i = 0; i <= 26; i++) {
+      const a = i / 26 * Math.PI;
+      const x = cx + Math.cos(a) * radius;
+      const y = WATER_Y + Math.sin(a) * radius * 0.72;
+      if (y < WATER_Y + 1.2) continue;
+      part('box', x, y, cz, 5.6, 1.75, 0.5, col, 0, 0, a - Math.PI / 2, 0.34, 0.55);
+    }
+  });
+}
+function drawFalls() {
+  const gy = heightAt(FALLS.x, FALLS.z);
+  const rock = '#7d828c', rockD = '#62676f';
+  part('sphere', FALLS.x - 4.6, gy + 4.6, FALLS.z, 7.5, 10.5, 7, rock, 0.4);
+  part('sphere', FALLS.x + 4.8, gy + 5.4, FALLS.z + 0.6, 8.2, 12, 7.4, rockD, -0.3);
+  part('sphere', FALLS.x, gy + 10.6, FALLS.z, 11.5, 4.6, 7.6, rock, 0.15);
+  part('sphere', FALLS.x - 2.5, gy + 12.6, FALLS.z - 0.5, 5.5, 2.6, 5, '#5da24a', 0.2);
+  part('sphere', FALLS.x + 3.4, gy + 12.9, FALLS.z + 0.4, 4.6, 2.3, 4.4, '#86c25e', -0.2);
+  const sheet = 0.62 + Math.sin(G.time * 3.1) * 0.08;
+  part('box', FALLS.x, gy + 5.2, FALLS.z + 3.55, 3.7, 10.6, 0.42, '#bfe6ff', 0, 0.06, 0, sheet, 0.5);
+  part('box', FALLS.x - 1.25, gy + 5.0, FALLS.z + 3.85, 1.05, 10.1, 0.3, '#ffffff', 0, 0.06, 0, sheet * 0.85, 0.7);
+  part('box', FALLS.x + 1.35, gy + 5.4, FALLS.z + 3.8, 0.85, 9.7, 0.3, '#dff4ff', 0, 0.06, 0, sheet * 0.8, 0.65);
+  for (let i = 0; i < 7; i++) {
+    const fallT = ((G.time * 0.85 + i / 7) % 1);
+    part('sphere', FALLS.x + Math.sin(i * 2.7) * 1.35, gy + 10 - fallT * 9.6, FALLS.z + 4.15,
+      0.5, 1.15, 0.5, '#ffffff', 0, 0, 0, 0.55, 0.8);
+  }
+  part('cyl', FALLS.x, gy + 0.22, FALLS.z + 6.4, 7.6, 0.42, 7.6, '#3f9fd8', 0, 0, 0, 0.82, 0.25);
+  part('cyl', FALLS.x, gy + 0.48, FALLS.z + 5.2, 4.4, 0.3, 4.4, '#eaf9ff', 0, 0, 0, 0.5, 0.6);
+  for (let i = 0; i < 6; i++) {
+    const puff = 0.5 + 0.5 * Math.sin(G.time * 2.2 + i * 1.7);
+    part('sphere', FALLS.x + Math.cos(i * 1.9) * 2.4, gy + 0.9 + puff * 0.8, FALLS.z + 5 + Math.sin(i * 1.9) * 1.5,
+      1.7 + puff, 1.15 + puff * 0.6, 1.7 + puff, '#ffffff', 0, 0, 0, 0.32, 0.5);
+  }
+}
+function drawCamp(dayF) {
+  const gy = heightAt(CAMP.x, CAMP.z);
+  const tents = [[-5.5, -2.5, 0.7, '#e2543e'], [5.2, -3.4, -0.8, '#3e8ce2'], [0.5, -7.5, 0.1, '#f2b63e']];
+  for (const [dx, dz, ry, col] of tents) {
+    const tx = CAMP.x + dx, tz = CAMP.z + dz, ty = heightAt(tx, tz);
+    part('prism', tx, ty + 1.55, tz, 4.3, 3.1, 4.8, col, ry);
+    part('box', tx + Math.sin(ry) * 2.42, ty + 1.05, tz + Math.cos(ry) * 2.42, 1.35, 2.1, 0.16, '#2c2118', ry);
+    part('cyl', tx, ty + 3.45, tz, 0.09, 1.15, 0.09, '#6e4a2c', ry);
+    part('box', tx + 0.55, ty + 3.78, tz, 1.15, 0.55, 0.07, '#fdf6ec', ry + Math.sin(G.time * 3 + dx) * 0.16);
+  }
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8 * Math.PI * 2;
+    part('sphere', CAMP.x + Math.cos(a) * 1.75, gy + 0.32, CAMP.z + Math.sin(a) * 1.75, 0.72, 0.58, 0.72, '#8a8d94', a);
+  }
+  for (const a of [0.4, 2.2, 4.1]) {
+    part('cyl', CAMP.x, gy + 0.42, CAMP.z, 0.34, 2.5, 0.34, '#5d3d22', a, Math.PI / 2, 0);
+  }
+  const fl = 1 + Math.sin(G.time * 10.5) * 0.18;
+  part('cone', CAMP.x, gy + 1.35, CAMP.z, 1.75 * fl, 2.7 * fl, 1.75 * fl, '#ff8a3e', G.time * 1.9, 0, 0, 0.94, 1.25);
+  part('cone', CAMP.x, gy + 1.2, CAMP.z, 1.0, 1.9 * fl, 1.0, '#ffd23e', -G.time * 2.6, 0, 0, 0.96, 1.5);
+  if (dayF < 0.78) part('sphere', CAMP.x, gy + 1.7, CAMP.z, 6.4, 4.6, 6.4, '#ffb63e', 0, 0, 0, 0.13, 1.1);
+  for (const [dx, dz, ry] of [[-3.1, 1.8, 1.2], [3.2, 1.5, -1.1], [0.2, 3.6, 0.05]]) {
+    const lx = CAMP.x + dx, lz = CAMP.z + dz;
+    part('cyl', lx, heightAt(lx, lz) + 0.42, lz, 0.46, 3.4, 0.46, '#8a6238', ry, Math.PI / 2, 0);
+  }
+  if (Math.random() < 0.4) burst(CAMP.x, gy + 2.5, CAMP.z, '#ffb63e', 1, 0.55, 2.1);
+}
+function drawPetals(dayF) {
+  for (const p of petals) {
+    if (p.taken) continue;
+    const bob = Math.sin(G.time * 2.1 + p.phase) * 0.16;
+    const glow = dayF < 0.62 ? 1.35 : 0.72;
+    part('cyl', p.x, p.y + 0.55, p.z, 0.13, 1.15, 0.13, '#2e7d46');
+    for (let i = 0; i < 6; i++) {
+      const a = p.phase + G.time * 0.55 + i * Math.PI / 3;
+      part('sphere', p.x + Math.cos(a) * 0.52, p.y + 1.22 + bob, p.z + Math.sin(a) * 0.52,
+        0.72, 0.24, 0.46, i % 2 ? '#ffb7dc' : '#ff7eb6', -a, 0, 0.28, 1, glow);
+    }
+    part('sphere', p.x, p.y + 1.34 + bob, p.z, 0.52, 0.42, 0.52, '#fff3a0', 0, 0, 0, 1, glow + 0.35);
+    part('cyl', p.x, p.y + 5.4, p.z, 0.3, 8.6, 0.3, '#ff9ed2', 0, 0, 0, dayF < 0.62 ? 0.24 : 0.1, 0.95);
+    if (Math.random() < 0.1) burst(p.x, p.y + 1.7 + bob, p.z, '#ff9ed2', 1, 0.6, 1.4);
+  }
+}
+function drawButterflies(dayF) {
+  if (dayF < 0.4 || G.weather === 'Rain') return;
+  for (const b of butterflies) {
+    const x = b.cx + Math.cos(b.a) * b.r;
+    const z = b.cz + Math.sin(b.a * 1.35) * b.r * 0.72;
+    const y = heightAt(x, z) + b.h + Math.sin(G.time * 2.4 + b.a * 5) * 0.45;
+    const flap = Math.sin(G.time * 17 + b.a * 9) * 0.95;
+    const heading = -b.a;
+    part('box', x, y, z, 0.13, 0.13, 0.62, '#33404f', heading);
+    part('box', x - Math.cos(b.a) * 0.42, y + Math.abs(flap) * 0.22, z + Math.sin(b.a) * 0.42,
+      0.82, 0.05, 0.58, b.col, heading, 0, flap, 0.94, 0.45);
+    part('box', x + Math.cos(b.a) * 0.42, y + Math.abs(flap) * 0.22, z - Math.sin(b.a) * 0.42,
+      0.82, 0.05, 0.58, b.col, heading, 0, -flap, 0.94, 0.45);
+  }
+}
+function drawWildlife(sky) {
+  drawRainbow(sky.dayF);
+  drawBalloon();
+  drawFalls();
+  drawCamp(sky.dayF);
+  for (const s of sheep) drawSheep(s);
+  for (const d of deer) drawDeer(d);
+  drawPetals(sky.dayF);
+  drawButterflies(sky.dayF);
+  drawSignposts(sky.dayF);
+  drawFox();
+}
+
 // ---------- update ----------
 function collide(x, z, r) {
   for (const c of colliders) {
@@ -630,6 +1062,7 @@ function update(dt) {
   G.weatherT -= dt;
   if (G.weatherT < 0) { G.weather = ['Clear', 'Clear', 'Cloudy', 'Rain'][Math.floor(rnd() * 4)]; G.weatherT = rr(70, 130); }
   for (const c of clouds) { c.x += c.v * dt * (G.weather === 'Rain' ? 2.2 : 1); if (c.x > 340) c.x = -340; }
+  updateWildlife(dt);
   // NPC wander
   for (const n of NPCS) {
     n.wait -= dt;
@@ -830,6 +1263,7 @@ function render() {
     drawPerson(player.x, player.y + (inWater ? -0.55 : 0), player.z, player.heading, player.anim,
       clamp(player.speed / 7, 0, 1.35), '#2e7d8c', '#f2c49b', '#4a2c14', { scarf: '#e2543e', pack: true });
   }
+  drawWildlife(sky);
   // birds
   if (sky.dayF > 0.35 && G.weather !== 'Rain') for (const b of birds) {
     const a = G.time * b.sp + b.a, bx = b.cx + Math.cos(a) * b.r, bz = b.cz + Math.sin(a) * b.r, by = b.h + Math.sin(G.time + b.a) * 2;
@@ -889,7 +1323,7 @@ function drawMarkers(eye, focus, qt) {
     ctx.fillStyle = n.elder ? '#ffd97a' : '#eaf4ff';
     ctx.fillText((n.elder && G.quest === 0 ? '❗ ' : '') + n.name, p[0], p[1] + 3.5);
   }
-  const labels = [['🏰 Castle Rock', CASTLE], ['🗼 Lighthouse', LIGHTHOUSE], ['🌾 Windmill', WINDMILL], ['🪨 Standing Stones', STONES], ['🏡 Solmere Village', VILLAGE]];
+  const labels = [['🏰 Castle Rock', CASTLE], ['🗼 Lighthouse', LIGHTHOUSE], ['🌾 Windmill', WINDMILL], ['🪨 Standing Stones', STONES], ['🏡 Solmere Village', VILLAGE], ['💧 Crystal Falls', FALLS], ['🏕 Lakeside Camp', CAMP]];
   ctx.font = '700 13px "Segoe UI", sans-serif';
   for (const [name, L] of labels) {
     const d = dist2(player.x, player.z, L.x, L.z);
@@ -949,6 +1383,10 @@ function drawMap(canvasEl, big) {
   dot(STONES.x, STONES.z, '#c8ccd4', big ? 6 : 4, '🪨 Stones');
   dot(LAKE.x, LAKE.z, '#4aa8e8', big ? 6 : 4, '⛵ Lake');
   for (const s of shards) if (!s.taken) dot(s.x, s.z, '#ffd23e', big ? 4.5 : 3);
+  for (const p of petals) if (!p.taken) dot(p.x, p.z, '#ff7eb6', big ? 4.5 : 3);
+  dot(CAMP.x, CAMP.z, '#ff8a3e', big ? 6 : 4, '🏕 Camp');
+  dot(FALLS.x, FALLS.z, '#7ee2ff', big ? 6 : 4, '💧 Crystal Falls');
+  dot(balloon.x, balloon.z, '#e2543e', big ? 5 : 3.5, '🎈 Balloon');
   const qt = G.started ? QUESTS[G.quest].target() : null;
   if (qt) { const [px, py] = P(qt.x, qt.z); ctx.strokeStyle = '#ffd23e'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(px, py, (big ? 13 : 9) + Math.sin(G.time * 4) * 2.5, 0, 7); ctx.stroke(); }
   // player arrow
@@ -964,7 +1402,7 @@ function toggleMap() { mapOpen = !mapOpen; $('bigmap').style.display = mapOpen ?
 function updateHUD() {
   $('hpFill').style.width = player.hp + '%';
   $('stFill').style.width = player.st + '%';
-  $('coins').innerHTML = `🪙 ${G.coins} &nbsp;·&nbsp; ✦ Sun shards ${G.shards}/8 &nbsp;·&nbsp; 🔥 Beacons ${G.beacons}/3`;
+  $('coins').innerHTML = `🪙 ${G.coins} &nbsp;·&nbsp; ✦ Shards ${G.shards}/8 &nbsp;·&nbsp; 🔥 Beacons ${G.beacons}/3 &nbsp;·&nbsp; 🌸 Moonpetals ${G.petals}/6`;
   $('clock').textContent = `${dayName()} · ${G.weather === 'Rain' ? '🌧 Rain' : G.weather === 'Cloudy' ? '☁ Cloudy' : '☀ Clear'}`;
   const qt = G.started ? QUESTS[G.quest].target() : null;
   $('questDist').textContent = qt ? `◆ ${Math.round(dist2(player.x, player.z, qt.x, qt.z))} m to objective` : '';
@@ -1000,11 +1438,18 @@ function applyShot() {
     shards.slice(0, 3).forEach(s => s.taken = true);
     player.x = 9; player.z = 72; player.heading = Math.PI + 0.25; player.y = heightAt(9, 72);
     horse.x = 14.5; horse.z = 68; horse.heading = -2.4;
+    balloon.x = -36; balloon.z = -8; balloon.baseY = 30; balloon.heading = 0.9;
+    sheep[0].x = 17; sheep[0].z = 59; sheep[1].x = 20.5; sheep[1].z = 63; sheep[2].x = 14; sheep[2].z = 56;
+    fox.x = 5.6; fox.z = 67.5; fox.heading = Math.PI + 0.3; fox.sit = 1;
+    G.petals = 1; petals[3].taken = true;
     G.camYaw = Math.PI + 0.38; G.camPitch = 0.23; G.camDist = 16.5;
   } else if (SHOT === 'quest') {
     G.dayT = 0.36; G.weather = 'Clear'; setQuest(0); G.coins = 20;
     player.x = 5.5; player.z = 43; player.heading = Math.PI + 0.45; player.y = heightAt(5.5, 43);
     horse.x = 13; horse.z = 48; horse.heading = 2.2;
+    balloon.x = 34; balloon.z = -16; balloon.y = 50;
+    sheep[0].x = -2; sheep[0].z = 52; sheep[1].x = 1.5; sheep[1].z = 55;
+    fox.x = 8.6; fox.z = 46.5; fox.heading = Math.PI + 0.8; fox.sit = 1;
     G.camYaw = Math.PI + 0.95; G.camPitch = 0.3; G.camDist = 13.5;
     dialog('ELDER MARA', 'Ah, a traveller with kind eyes! Tonight is the Festival of First Light — gather the 8 sun shards and relight our three beacons.', 60);
   } else if (SHOT === 'ride') {
@@ -1013,6 +1458,10 @@ function applyShot() {
     G.mode = 'horse';
     player.x = 104; player.z = 119; player.heading = Math.atan2(LIGHTHOUSE.x - 104, LIGHTHOUSE.z - 119);
     player.y = heightAt(104, 119); player.speed = 22; player.anim = 2.2;
+    balloon.x = 132; balloon.z = 88; balloon.baseY = 32;
+    deer[3].x = 112; deer[3].z = 108; deer[4].x = 116; deer[4].z = 114;
+    fox.x = 99; fox.z = 124; fox.heading = player.heading; fox.anim = 1.7; fox.moving = 1.2;
+    G.petals = 4; petals.slice(0, 4).forEach(p => p.taken = true);
     G.camYaw = player.heading + 0.55; G.camPitch = 0.22; G.camDist = 17;
     toast('🐴 Riding to the lighthouse', 'Deliver Mara’s parcel to Keeper Ivo');
   } else if (SHOT === 'night') {
@@ -1021,6 +1470,10 @@ function applyShot() {
     BEACONS[0].lit = BEACONS[1].lit = true;
     player.x = STONES.x - 12; player.z = STONES.z + 10; player.heading = Math.atan2(STONES.x - player.x, STONES.z - player.z);
     player.y = heightAt(player.x, player.z);
+    balloon.x = 96; balloon.z = 76; balloon.y = 54;
+    deer[0].x = 74; deer[0].z = 130; deer[1].x = 78; deer[1].z = 124;
+    fox.x = 57.5; fox.z = 122.5; fox.heading = player.heading; fox.sit = 1;
+    G.petals = 5; petals.forEach((p, i) => { if (i !== 2) p.taken = true; });
     G.camYaw = player.heading - 0.25; G.camPitch = 0.18; G.camDist = 16;
     toast('🔥 Standing Stones beacon lit!', '2 of 3 beacons burning');
   }

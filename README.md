@@ -14,10 +14,26 @@ dialogue, a quest tracker with golden objective beams, compass, circular
 minimap, full map, landmark labels, birds, fireflies, fireworks and a fully
 synthesised soundscape — hand-rolled WebGL, no assets, no library, no network.
 
+The vale is alive beyond the main quest: a striped hot-air balloon drifts
+over the valley casting its shadow, sheep graze the village field and the
+windmill farm (and scatter, bleating, if you charge through), deer watch from
+the standing stones and flee at a gallop, and butterflies work the flower
+meadows by day. Six glowing moonpetals hide by the landmarks — each pays
+15 coins, and finding all six sets off a festival firework show. Crystal
+Falls pours off its rock arch on the mountain road, a rainbow stands over
+the lake on clear mornings, and the lakeside camp's fire is a real rest
+stop: press **E** there to restore health and stamina and wake at dusk
+(or dawn). Moonpetals, the camp, the falls and even the balloon are marked
+on the minimap and the full map. Ember the fox trots at your heels the whole
+way — sitting, tail wagging, whenever you stop — and the six wooden
+signposts form a fast-travel trail: press **E** at one to hop to the next
+landmark (village → windmill → standing stones → lighthouse → castle →
+lake dock), fox and all.
+
 ## How to play
 
 - **W A S D** move (camera-relative) · **Mouse drag** orbit camera · **Wheel** zoom
-- **Shift** sprint / gallop · **Space** jump · **E** talk, ride, sail, light beacons
+- **Shift** sprint / gallop · **Space** jump · **E** talk, ride, sail, light beacons, rest at the campfire
 - **M** full map · **N** skip time of day · **F** change weather · **P** pause · **R** return to village
 - Follow the golden beam and the quest card (top left); the minimap (top right)
   marks the village, castle, lighthouse, windmill, standing stones and lake.

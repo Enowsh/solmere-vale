@@ -1,8 +1,8 @@
 # Solmere Vale
 
 [![make.fun · best-open-world-game-20261224-0000](https://make.fun/badge/best-open-world-game-20261224-0000.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
-[![rank](https://make.fun/badge/best-open-world-game-20261224-0000/Enowsh/solmere-vale-open-world/rank.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
-[![reward](https://make.fun/badge/best-open-world-game-20261224-0000/Enowsh/solmere-vale-open-world/reward.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
+[![rank](https://make.fun/badge/best-open-world-game-20261224-0000/Enowsh/solmere-vale/rank.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
+[![reward](https://make.fun/badge/best-open-world-game-20261224-0000/Enowsh/solmere-vale/reward.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
 
 An original open-world adventure in the browser. Cross the low-poly valley of
 Solmere on foot, on Bramble the horse, or by sailboat: help Elder Mara gather
@@ -28,7 +28,11 @@ on the minimap and the full map. Ember the fox trots at your heels the whole
 way — sitting, tail wagging, whenever you stop — and the six wooden
 signposts form a fast-travel trail: press **E** at one to hop to the next
 landmark (village → windmill → standing stones → lighthouse → castle →
-lake dock), fox and all.
+lake dock), fox and all. At the lake dock you can also fish: press **E** to
+cast, watch the bobber and its ripples (a fish shadow circles below), and
+strike with **E** inside the bite window. Sun perch, vale trout, dusk carp,
+moon eels (far commoner after dark) and the rare golden koi all sell at the
+market stall, and the catch count rides in the HUD.
 
 ## How to play
 

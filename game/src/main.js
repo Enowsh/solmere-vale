@@ -393,7 +393,7 @@ const sfx = {
 // ---------- game state ----------
 const G = {
   started: false, paused: false, time: 0, dayT: 0.32, // 0=midnight .25=sunrise .5=noon .75=sunset
-  weather: 'Clear', weatherT: 70, coins: 0, shards: 0, quest: 0, beacons: 0, petals: 0,
+  weather: 'Clear', weatherT: 70, coins: 0, shards: 0, quest: 0, beacons: 0, petals: 0, fish: 0,
   mode: 'foot', // foot | horse | boat
   camYaw: 2.6, camPitch: 0.34, camDist: 17,
 };
@@ -585,6 +585,129 @@ function drawSignposts(dayF) {
     }
   }
 }
+// Fishing off the lake dock: cast, watch the bobber, strike when it dips.
+const FISH_SPECIES = [
+  { name: 'Sun perch', coins: 6, weight: 42, col: '#ffb63e', size: 0.55 },
+  { name: 'Vale trout', coins: 11, weight: 30, col: '#7ec8a9', size: 0.75 },
+  { name: 'Dusk carp', coins: 18, weight: 16, col: '#c98a5e', size: 0.95 },
+  { name: 'Moon eel', coins: 30, weight: 9, col: '#9db8ff', size: 1.1 },
+  { name: 'Golden koi', coins: 80, weight: 3, col: '#ffd23e', size: 1.0 },
+];
+const fishing = { state: 'idle', t: 0, biteAt: 0, bobX: 0, bobZ: 0, ripple: 0, lastCatch: null };
+function nearDock() {
+  return dist2(player.x, player.z, DOCK.x - 8, DOCK.z) < 7.5 && G.mode === 'foot';
+}
+function castFishing() {
+  fishing.state = 'waiting';
+  fishing.t = 0;
+  fishing.ripple = 0;
+  fishing.biteAt = rr(2.4, 6.8);
+  fishing.bobX = player.x + Math.sin(player.heading) * 7.5;
+  fishing.bobZ = player.z + Math.cos(player.heading) * 7.5;
+  if (heightAt(fishing.bobX, fishing.bobZ) > WATER_Y) {
+    fishing.bobX = DOCK.x - 19;
+    fishing.bobZ = DOCK.z + rr(-3, 3);
+  }
+  tone(920, 0.16, 'sine', 0.07, -520);
+  setTimeout(() => sfx.splash(), 260);
+  toast('🎣 Cast!', 'Watch the bobber — press E the moment it dips');
+}
+function pickFish() {
+  const night = G.dayT < 0.24 || G.dayT > 0.8;
+  let total = 0;
+  const weights = FISH_SPECIES.map(f => {
+    let w = f.weight;
+    if (night && f.name === 'Moon eel') w *= 3.2;
+    if (G.weather === 'Rain' && f.name === 'Vale trout') w *= 1.8;
+    total += w;
+    return w;
+  });
+  let roll = rnd() * total;
+  for (let i = 0; i < FISH_SPECIES.length; i++) {
+    roll -= weights[i];
+    if (roll <= 0) return FISH_SPECIES[i];
+  }
+  return FISH_SPECIES[0];
+}
+function reelFishing() {
+  if (fishing.state === 'bite') {
+    const f = pickFish();
+    fishing.lastCatch = f;
+    G.fish++;
+    G.coins += f.coins;
+    sfx.chime();
+    burst(fishing.bobX, WATER_Y + 1.1, fishing.bobZ, f.col, 34, 2.8, 6.2);
+    burst(fishing.bobX, WATER_Y + 0.5, fishing.bobZ, '#bfe6ff', 22, 3.4, 4.2);
+    toast(`🐟 ${f.name}!`, `Sold at the market stall for ${f.coins} coins · ${G.fish} fish caught`);
+    if (f.name === 'Golden koi') fireworks();
+  } else {
+    toast('🎣 Reeled in early', 'The fish are still down there — cast again');
+    sfx.splash();
+  }
+  fishing.state = 'idle';
+  fishing.t = 0;
+}
+function updateFishing(dt) {
+  if (fishing.state === 'idle') return;
+  fishing.t += dt;
+  fishing.ripple = (fishing.ripple + dt * 0.55) % 1;
+  if (!nearDock() && dist2(player.x, player.z, fishing.bobX, fishing.bobZ) > 16) {
+    fishing.state = 'idle';
+    toast('🎣 Line snagged', 'You wandered too far from the dock');
+    return;
+  }
+  if (fishing.state === 'waiting' && fishing.t >= fishing.biteAt) {
+    fishing.state = 'bite';
+    fishing.t = 0;
+    tone(1560, 0.14, 'sine', 0.13);
+    setTimeout(() => tone(1560, 0.14, 'sine', 0.13), 150);
+    burst(fishing.bobX, WATER_Y + 0.7, fishing.bobZ, '#ffffff', 16, 2.2, 3.6);
+  } else if (fishing.state === 'bite' && fishing.t > 1.15) {
+    fishing.state = 'idle';
+    toast('💨 It got away…', 'Strike faster when the bobber dips');
+    sfx.splash();
+  }
+}
+function drawFishing() {
+  if (fishing.state === 'idle') return;
+  const dip = fishing.state === 'bite' ? -0.34 + Math.sin(G.time * 22) * 0.07 : Math.sin(G.time * 2.3) * 0.09;
+  const bobY = WATER_Y + 0.22 + dip;
+  part('sphere', fishing.bobX, bobY, fishing.bobZ, 0.42, 0.42, 0.42, '#e2543e');
+  part('sphere', fishing.bobX, bobY + 0.2, fishing.bobZ, 0.3, 0.26, 0.3, '#fdf6ec');
+  for (let i = 0; i < 3; i++) {
+    const phase = (fishing.ripple + i / 3) % 1;
+    const radius = 0.8 + phase * (fishing.state === 'bite' ? 4.6 : 3.1);
+    part('cyl', fishing.bobX, WATER_Y + 0.1, fishing.bobZ, radius, 0.07, radius,
+      '#dff4ff', 0, 0, 0, 0.4 * (1 - phase), 0.5);
+  }
+  const shadowA = G.time * 0.9;
+  part('box', fishing.bobX + Math.cos(shadowA) * 2.1, WATER_Y - 0.32, fishing.bobZ + Math.sin(shadowA) * 2.1,
+    0.5, 0.22, 1.35, '#1d4a5e', -shadowA, 0, 0, 0.55);
+  const handX = player.x + Math.sin(player.heading) * 0.55;
+  const handZ = player.z + Math.cos(player.heading) * 0.55;
+  const handY = player.y + 1.55;
+  const tipX = player.x + Math.sin(player.heading) * 2.5;
+  const tipZ = player.z + Math.cos(player.heading) * 2.5;
+  const tipY = player.y + 3.15;
+  for (let i = 0; i < 6; i++) {
+    const t = i / 6;
+    part('box', lerp(handX, tipX, t), lerp(handY, tipY, t), lerp(handZ, tipZ, t),
+      0.09, 0.5, 0.09, '#6e4a2c', player.heading, 0.98);
+  }
+  for (let i = 0; i <= 10; i++) {
+    const t = i / 10;
+    const sag = Math.sin(t * Math.PI) * 0.85;
+    part('box', lerp(tipX, fishing.bobX, t), lerp(tipY, bobY + 0.3, t) - sag, lerp(tipZ, fishing.bobZ, t),
+      0.035, 0.035, 0.035, '#ffffff', 0, 0, 0, 0.85, 0.4);
+  }
+  if (fishing.state === 'bite') {
+    const bounce = Math.abs(Math.sin(G.time * 9)) * 0.55;
+    part('cone', fishing.bobX, bobY + 1.65 + bounce, fishing.bobZ, 0.62, 1.15, 0.62,
+      '#ffd23e', G.time * 3, Math.PI, 0, 1, 1.25);
+    part('sphere', fishing.bobX, bobY + 0.85 + bounce, fishing.bobZ, 0.3, 0.3, 0.3,
+      '#ffd23e', 0, 0, 0, 1, 1.25);
+  }
+}
 function updateGrazer(a, dt, speed, shyRadius) {
   const pd = dist2(player.x, player.z, a.x, a.z);
   a.graze += dt;
@@ -619,6 +742,7 @@ function updateGrazer(a, dt, speed, shyRadius) {
 function updateWildlife(dt) {
   signCooldown = Math.max(0, signCooldown - dt);
   updateFox(dt);
+  if (G.started) updateFishing(dt);
   for (const s of sheep) s.moving = updateGrazer(s, dt, 1.15, 5.5);
   for (const d of deer) d.moving = updateGrazer(d, dt, 1.7, 11);
   for (const b of butterflies) b.a += dt * b.sp;
@@ -781,6 +905,9 @@ function nearestInteract() {
   const px = player.x, pz = player.z;
   if (G.mode === 'horse') return { label: 'Dismount Bramble', act: () => { G.mode = 'foot'; player.x = horse.x + 2; player.z = horse.z; player.y = heightAt(player.x, player.z); } };
   if (G.mode === 'boat') return { label: 'Step ashore', act: () => { G.mode = 'foot'; } };
+  if (fishing.state === 'bite') return { label: 'Strike! Reel it in', act: reelFishing };
+  if (fishing.state === 'waiting') return { label: 'Reel in the line', act: reelFishing };
+  if (nearDock()) return { label: 'Cast a fishing line', act: castFishing };
   for (const sp of SIGNPOSTS) {
     if (dist2(px, pz, sp.x, sp.z) < 4.6) {
       const dest = SIGNPOSTS[(SIGNPOSTS.indexOf(sp) + 1) % SIGNPOSTS.length];
@@ -1046,6 +1173,7 @@ function drawWildlife(sky) {
   drawButterflies(sky.dayF);
   drawSignposts(sky.dayF);
   drawFox();
+  drawFishing();
 }
 
 // ---------- update ----------
@@ -1402,7 +1530,7 @@ function toggleMap() { mapOpen = !mapOpen; $('bigmap').style.display = mapOpen ?
 function updateHUD() {
   $('hpFill').style.width = player.hp + '%';
   $('stFill').style.width = player.st + '%';
-  $('coins').innerHTML = `🪙 ${G.coins} &nbsp;·&nbsp; ✦ Shards ${G.shards}/8 &nbsp;·&nbsp; 🔥 Beacons ${G.beacons}/3 &nbsp;·&nbsp; 🌸 Moonpetals ${G.petals}/6`;
+  $('coins').innerHTML = `🪙 ${G.coins} &nbsp;·&nbsp; ✦ Shards ${G.shards}/8 &nbsp;·&nbsp; 🔥 Beacons ${G.beacons}/3<br>🌸 Moonpetals ${G.petals}/6 &nbsp;·&nbsp; 🐟 Fish ${G.fish}`;
   $('clock').textContent = `${dayName()} · ${G.weather === 'Rain' ? '🌧 Rain' : G.weather === 'Cloudy' ? '☁ Cloudy' : '☀ Clear'}`;
   const qt = G.started ? QUESTS[G.quest].target() : null;
   $('questDist').textContent = qt ? `◆ ${Math.round(dist2(player.x, player.z, qt.x, qt.z))} m to objective` : '';
